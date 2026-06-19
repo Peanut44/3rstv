@@ -1,0 +1,81 @@
+export default {
+  async fetch(request) {
+
+    const url = new URL(request.url);
+
+    // 🔹 Define your clean URL mapping here
+    const channels = {
+      
+      "peanut": "210631",
+	 
+	  
+    };
+
+    // remove leading slash
+    const path = url.pathname.slice(1);
+
+    // detect if it's a segment or playlist
+    const isSegment = path.includes(".ts");
+    let name, segment;
+
+    if (isSegment) {
+      // Format: peanut/segment0001.ts
+      const parts = path.split("/");
+      name = parts[0];
+      segment = parts.slice(1).join("/");
+    } else {
+      // Format: peanut.m3u8
+      name = path.replace(".m3u8", "");
+    }
+
+    const id = channels[name];
+    if (!id) {
+      return new Response("not found", { status: 404 });
+    }
+
+    const base = `https://live20.bozztv.com/giatvplayout7/giatv-${id}/tracks-v1a1/`;
+
+    // 🔹 Playlist request
+    if (!isSegment) {
+      const res = await fetch(base + "mono.ts.m3u8", {
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          "Referer": "https://bozztv.com/",
+          "Origin": "https://bozztv.com"
+        }
+      });
+
+      let text = await res.text();
+
+      // 🔹 Rewrite all segment URLs to absolute and proxy-safe
+      text = text.replace(/([^\n]+\.ts)/g, (seg) => {
+        return `${url.origin}/${name}/${seg}`;
+      });
+
+      return new Response(text, {
+        headers: {
+          "Content-Type": "application/x-mpegURL",  // ExoPlayer-safe
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+
+    // 🔹 Segment request
+    const resSegment = await fetch(base + segment, {
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        "Referer": "https://bozztv.com/",
+        "Origin": "https://bozztv.com"
+      }
+    });
+
+    return new Response(resSegment.body, {
+      headers: {
+        "Content-Type": "video/mp2t",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store"
+      }
+    });
+  }
+};
