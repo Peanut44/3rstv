@@ -1,81 +1,61 @@
-export default {
-  async fetch(request) {
+export default async function handler(req, res) {
+  const url = new URL(req.url, `https://${req.headers.host}`);
 
-    const url = new URL(request.url);
+  const channels = {
+    peanut: "210631",
+  };
 
-    // 🔹 Define your clean URL mapping here
-    const channels = {
-      
-      "peanut": "210631",
-	 
-	  
-    };
+  const path = url.pathname.replace(/^\/api\//, "");
+  const isSegment = path.includes(".ts");
 
-    // remove leading slash
-    const path = url.pathname.slice(1);
+  let name, segment;
 
-    // detect if it's a segment or playlist
-    const isSegment = path.includes(".ts");
-    let name, segment;
+  if (isSegment) {
+    const parts = path.split("/");
+    name = parts[0];
+    segment = parts.slice(1).join("/");
+  } else {
+    name = path.replace(".m3u8", "");
+  }
 
-    if (isSegment) {
-      // Format: peanut/segment0001.ts
-      const parts = path.split("/");
-      name = parts[0];
-      segment = parts.slice(1).join("/");
-    } else {
-      // Format: peanut.m3u8
-      name = path.replace(".m3u8", "");
-    }
+  const id = channels[name];
+  if (!id) return res.status(404).send("not found");
 
-    const id = channels[name];
-    if (!id) {
-      return new Response("not found", { status: 404 });
-    }
+  const base = `https://live20.bozztv.com/giatvplayout7/giatv-${id}/tracks-v1a1/`;
 
-    const base = `https://live20.bozztv.com/giatvplayout7/giatv-${id}/tracks-v1a1/`;
-
-    // 🔹 Playlist request
-    if (!isSegment) {
-      const res = await fetch(base + "mono.ts.m3u8", {
-        headers: {
-          "User-Agent": "Mozilla/5.0",
-          "Referer": "https://bozztv.com/",
-          "Origin": "https://bozztv.com"
-        }
-      });
-
-      let text = await res.text();
-
-      // 🔹 Rewrite all segment URLs to absolute and proxy-safe
-      text = text.replace(/([^\n]+\.ts)/g, (seg) => {
-        return `${url.origin}/${name}/${seg}`;
-      });
-
-      return new Response(text, {
-        headers: {
-          "Content-Type": "application/x-mpegURL",  // ExoPlayer-safe
-          "Access-Control-Allow-Origin": "*",
-          "Cache-Control": "no-store"
-        }
-      });
-    }
-
-    // 🔹 Segment request
-    const resSegment = await fetch(base + segment, {
+  if (!isSegment) {
+    const r = await fetch(base + "mono.ts.m3u8", {
       headers: {
         "User-Agent": "Mozilla/5.0",
-        "Referer": "https://bozztv.com/",
-        "Origin": "https://bozztv.com"
-      }
+        Referer: "https://bozztv.com/",
+        Origin: "https://bozztv.com",
+      },
     });
 
-    return new Response(resSegment.body, {
-      headers: {
-        "Content-Type": "video/mp2t",
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-store"
-      }
+    let text = await r.text();
+
+    text = text.replace(/([^\n]+\.ts)/g, (seg) => {
+      return `https://${req.headers.host}/api/${name}/${seg}`;
     });
+
+    res.setHeader("Content-Type", "application/x-mpegURL");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).send(text);
   }
-};
+
+  const r = await fetch(base + segment, {
+    headers: {
+      "User-Agent": "Mozilla/5.0",
+      Referer: "https://bozztv.com/",
+      Origin: "https://bozztv.com",
+    },
+  });
+
+  res.setHeader("Content-Type", "video/mp2t");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Cache-Control", "no-store");
+
+  const buffer = Buffer.from(await r.arrayBuffer());
+  return res.status(200).send(buffer);
+}
